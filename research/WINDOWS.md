@@ -9,8 +9,8 @@
 已在 GitHub Windows runner 完成 x64 原生构建、Clippy、27 项 Rust 测试、
 PowerShell 硬件脚本语法检查，以及 release ZIP 解压后执行版本命令。
 [首次通过的 CI](https://github.com/nonpool/dellctl/actions/runs/51599889294)。
-**尚未在 Windows 连接 Dell 显示器验证 DDC、实际快捷键或计划任务。**
-以下硬件步骤是验收要求，不是已完成的实测结果。
+Windows x64 GNU/LLVM 只读实测中，RTX 2080 Ti 的 MST 串联配置能枚举两台屏幕。
+U2725QE 可读取 VCP 和能力串，U2723QE 返回 I²C 发送错误。写入、快捷键和计划任务仍待验收。
 
 | 功能 | Windows 实现 |
 | --- | --- |
@@ -149,6 +149,19 @@ $env:DELLCTL_CONFIG = $oldConfig
 移动程序需重新安装。
 
 ## 故障和进一步逆向
+
+如果 `list --brief` 有型号而 `list` 报 `0xC0262582`（-1071241854），
+说明 Windows 有屏幕身份信息，但发送 DDC/CI 请求失败。Windows 后端对 I²C
+发送和接收错误最多重试两次，仅重试读取。文本列表合并完全相同的错误。
+
+当亮度、对比度和输入源都出现 I²C 传输错误，且能力串也出现该错误或仅有缓存时，
+`list` 和 `status` 尝试通过系统 NVIDIA 驱动的 NVAPI 查询对应显示器的
+`NV_GPU_DISPLAYIDS.isDynamic`。确认属于 MST 后，文本提示不支持独立控制，
+JSON 各字段返回 `{"state":"unsupported","reason":"mst"}`。可读取的屏幕仍显示
+实时值。无法确认拓扑时保留原错误。写入失败仍非零退出。
+
+对于 MST 串联，可将报错的屏幕单独直连显卡，
+用 `status --monitor U2723QE --refresh --json` 对比两种接线下的结果。
 
 依次检查 OSD、睡眠状态、视频线、扩展桌面、GPU 驱动和直连。
 USB-only、部分拓展坞、DisplayLink、镜像拓扑不保证可用；警告或空列表不是成功验收。

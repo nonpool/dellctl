@@ -1,3 +1,4 @@
+mod nvidia;
 use crate::{
     cache::{digest, CacheContext},
     monitor::{Monitor, Transport},
@@ -238,8 +239,40 @@ pub fn enumerate() -> Result<Vec<Monitor>> {
     monitors.sort_by(|a, b| a.identity.id.cmp(&b.identity.id));
     Ok(monitors)
 }
-impl Transport for Physical {
-    fn read(&mut self, code: u8) -> Result<VcpValue> {
+pub fn mst_connection(context: &CacheContext) -> bool {
+    context
+        .connection
+        .split_once(':')
+        .is_some_and(|(name, _)| nvidia::is_mst(name))
+}
+pub fn i2c_failure(error: &anyhow::Error) -> bool {
+    matches!(
+        error
+            .downcast_ref::<std::io::Error>()
+            .and_then(|e| e.raw_os_error()),
+        Some(ERROR_GRAPHICS_I2C_ERROR_TRANSMITTING_DATA | ERROR_GRAPHICS_I2C_ERROR_RECEIVING_DATA)
+    )
+}
+// Only retry reads. A failed write may already have reached the monitor.
+fn read_ddc<T>(mut operation: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut delays = [60, 140].into_iter();
+    loop {
+        let error = match operation() {
+            Ok(value) => return Ok(value),
+            Err(error) => error,
+        };
+        if i2c_failure(&error) {
+            if let Some(ms) = delays.next() {
+                thread::sleep(Duration::from_millis(ms));
+                continue;
+            }
+            return Err(error).context("DDC/CI read failed after 3 attempts. Check the active input and DDC/CI in the monitor menu. For MST, try a direct GPU connection");
+        }
+        return Err(error);
+    }
+}
+impl Physical {
+    fn read_once(&self, code: u8) -> Result<VcpValue> {
         let (mut current, mut maximum) = (0, 0);
         let ok = unsafe {
             GetVCPFeatureAndVCPFeatureReply(
@@ -256,21 +289,14 @@ impl Transport for Physical {
             {
                 return Err(Unsupported(code).into());
             }
-            return Err(error)
-                .context("VCP read failed; enable DDC/CI, wake display and check cable/driver");
+            return Err(error.into());
         }
         Ok(VcpValue {
             current: current.try_into().context("VCP current exceeds 16 bits")?,
             maximum: maximum.try_into().context("VCP maximum exceeds 16 bits")?,
         })
     }
-    fn write(&mut self, code: u8, value: u16) -> Result<()> {
-        check(unsafe { SetVCPFeature(self.0, code, value as u32) })
-            .context("VCP write failed; monitor or driver may reject this feature")?;
-        thread::sleep(Duration::from_millis(100));
-        Ok(())
-    }
-    fn capabilities(&mut self) -> Result<String> {
+    fn capabilities_once(&self) -> Result<String> {
         let mut length = 0;
         check(unsafe { GetCapabilitiesStringLength(self.0, &mut length) })?;
         ensure!(
@@ -289,6 +315,20 @@ impl Transport for Physical {
         Ok(String::from_utf8(bytes)?)
     }
 }
+impl Transport for Physical {
+    fn read(&mut self, code: u8) -> Result<VcpValue> {
+        read_ddc(|| self.read_once(code))
+    }
+    fn capabilities(&mut self) -> Result<String> {
+        read_ddc(|| self.capabilities_once())
+    }
+    fn write(&mut self, code: u8, value: u16) -> Result<()> {
+        check(unsafe { SetVCPFeature(self.0, code, value as u32) })
+            .context("VCP write failed; monitor or driver may reject this feature")?;
+        thread::sleep(Duration::from_millis(100));
+        Ok(())
+    }
+}
 pub fn prepare_event_loop() {}
 pub fn run_event_loop() -> Result<()> {
     unsafe {
@@ -303,5 +343,59 @@ pub fn run_event_loop() -> Result<()> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retries_transient_i2c_errors_only() {
+        let mut calls = 0;
+        let result = read_ddc(|| {
+            calls += 1;
+            match calls {
+                1 => Err(std::io::Error::from_raw_os_error(
+                    ERROR_GRAPHICS_I2C_ERROR_TRANSMITTING_DATA,
+                )
+                .into()),
+                2 => Err(std::io::Error::from_raw_os_error(
+                    ERROR_GRAPHICS_I2C_ERROR_RECEIVING_DATA,
+                )
+                .into()),
+                _ => Ok(42),
+            }
+        });
+        assert_eq!(result.unwrap(), 42);
+        assert_eq!(calls, 3);
+
+        let mut calls = 0;
+        let error = read_ddc::<()>(|| {
+            calls += 1;
+            Err(Unsupported(0x66).into())
+        })
+        .unwrap_err();
+        assert!(error.is::<Unsupported>());
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn persistent_i2c_failure_preserves_system_error() {
+        let mut calls = 0;
+        let code = ERROR_GRAPHICS_I2C_ERROR_TRANSMITTING_DATA;
+        let error = read_ddc::<()>(|| {
+            calls += 1;
+            Err(std::io::Error::from_raw_os_error(code).into())
+        })
+        .unwrap_err();
+        assert_eq!(calls, 3);
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .unwrap()
+                .raw_os_error(),
+            Some(code)
+        );
     }
 }

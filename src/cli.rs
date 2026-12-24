@@ -175,11 +175,8 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }
-fn reading(monitor: &mut Monitor, code: u8, supported: Option<bool>) -> Value {
-    if supported == Some(false) {
-        return json!({"state":"unsupported"});
-    }
-    match monitor.read(code) {
+fn reading(code: u8, result: Result<protocol::VcpValue>) -> Value {
+    match result {
         Ok(v) => {
             let mut out = json!({"state":"ok","current":v.current,"maximum":v.maximum});
             if code == 0x66 {
@@ -199,12 +196,31 @@ fn reading(monitor: &mut Monitor, code: u8, supported: Option<bool>) -> Value {
 fn status(monitor: &mut Monitor, refresh: bool, timings: &Timings) -> Value {
     let mut out = serde_json::to_value(&monitor.identity).expect("serializable identity");
     let id = monitor.identity.id.clone();
-    for (name, code) in [("brightness", 0x10), ("contrast", 0x12), ("input", 0x60)] {
-        out[name] = timings.measure(&format!("{id} {name}"), || reading(monitor, code, None));
-    }
-    let supported = match timings.measure(&format!("{id} capabilities"), || {
+    let mut read =
+        |name: &str, code| timings.measure(&format!("{id} {name}"), || monitor.read(code));
+    let brightness = read("brightness", 0x10);
+    let contrast = read("contrast", 0x12);
+    let input = read("input", 0x60);
+    let capabilities = timings.measure(&format!("{id} capabilities"), || {
         monitor.status_capabilities(refresh)
-    }) {
+    });
+    #[cfg(windows)]
+    if [&brightness, &contrast, &input]
+        .iter()
+        .all(|r| r.as_ref().is_err_and(platform::i2c_failure))
+        && (capabilities.as_ref().is_err_and(platform::i2c_failure)
+            || matches!(&capabilities, Ok((_, "cache"))))
+        && platform::mst_connection(&monitor.context)
+    {
+        for field in ["brightness", "contrast", "input", "autoBrightness"] {
+            out[field] = json!({"state":"unsupported","reason":"mst"});
+        }
+        return out;
+    }
+    out["brightness"] = reading(0x10, brightness);
+    out["contrast"] = reading(0x12, contrast);
+    out["input"] = reading(0x60, input);
+    let supported = match capabilities {
         Ok((caps, source)) => {
             out["capabilitiesSource"] = json!(source);
             Some(caps.auto_brightness(&monitor.identity.model))
@@ -215,7 +231,11 @@ fn status(monitor: &mut Monitor, refresh: bool, timings: &Timings) -> Value {
         }
     };
     out["autoBrightness"] = timings.measure(&format!("{id} auto-brightness"), || {
-        reading(monitor, 0x66, supported)
+        if supported == Some(false) {
+            json!({"state":"unsupported"})
+        } else {
+            reading(0x66, monitor.read(0x66))
+        }
     });
     out
 }
@@ -238,6 +258,13 @@ fn display_reading(v: &Value) -> String {
     }
     format!("{}/{}", v["current"], v["maximum"])
 }
+fn common_status_error(v: &Value) -> Option<&str> {
+    let error = v["capabilityError"].as_str()?;
+    ["brightness", "contrast", "autoBrightness", "input"]
+        .iter()
+        .all(|&key| v[key]["state"] == "error" && v[key]["error"].as_str() == Some(error))
+        .then_some(error)
+}
 fn print_statuses(values: Vec<Value>, json: bool) -> Result<()> {
     if json {
         return print_json(&values);
@@ -246,6 +273,20 @@ fn print_statuses(values: Vec<Value>, json: bool) -> Result<()> {
         println!("No connected Dell monitors found.");
     }
     for v in values {
+        if v["brightness"]["reason"] == "mst" {
+            println!(
+                "{}\n  MST 串联显示器不支持独立 DDC/CI 控制",
+                v["id"].as_str().unwrap_or_default()
+            );
+            continue;
+        }
+        if let Some(error) = common_status_error(&v) {
+            println!(
+                "{}\n  Status unavailable: {error}",
+                v["id"].as_str().unwrap_or_default()
+            );
+            continue;
+        }
         println!(
             "{}\n  brightness {}  contrast {}  auto-brightness {}  input {}",
             v["id"].as_str().unwrap_or_default(),
@@ -464,4 +505,22 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Hotkeys { .. } => unreachable!(),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    #[test]
+    fn only_collapse_identical_failures() {
+        let mut v = json!({"capabilityError": "I2C"});
+        for key in ["brightness", "contrast", "autoBrightness", "input"] {
+            v[key] = json!({"state":"error","error":"I2C"});
+        }
+        assert_eq!(common_status_error(&v), Some("I2C"));
+        v["input"]["error"] = json!("timeout");
+        assert_eq!(common_status_error(&v), None);
+        v["input"] = json!({"state":"ok","name":"dp1"});
+        assert_eq!(common_status_error(&v), None);
+    }
 }
