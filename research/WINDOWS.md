@@ -6,9 +6,11 @@
 增减、缓存、配置和测试。macOS 使用 IOAV，Windows 使用 Dxva2；不必先重新逆向
 整个 Windows DDPM，已有协议是显示器接收的 VCP，不依赖客户端操作系统。
 
-**本机只完成 Windows x64 交叉类型检查和 Clippy，未在 Windows 链接、运行或
-连接显示器验证。** CI 已配置 Windows 原生构建与无硬件测试，但尚未执行。
-以下步骤是验收要求，不是已完成的实测结果。
+已在 GitHub Windows runner 完成 x64 原生构建、Clippy、27 项 Rust 测试、
+PowerShell 硬件脚本语法检查，以及 release ZIP 解压后执行版本命令。
+[首次通过的 CI](https://github.com/nonpool/dellctl/actions/runs/51599889294)。
+**尚未在 Windows 连接 Dell 显示器验证 DDC、实际快捷键或计划任务。**
+以下硬件步骤是验收要求，不是已完成的实测结果。
 
 | 功能 | Windows 实现 |
 | --- | --- |

@@ -7,15 +7,15 @@ Rust 实现的 Dell 显示器 CLI，支持 **Apple Silicon macOS** 和 **Windows
 | 平台 | 后端 | 验证范围 |
 | --- | --- | --- |
 | macOS / Apple Silicon | Rust FFI → IOKit / IOAVService DDC/CI | 本机 U2723QE、U2725QE 实机验证 |
-| Windows 10/11 / x64 | Rust → Dxva2 / SetupAPI / User32 | 交叉类型检查、Clippy；原生构建和硬件验收待 Windows 实机执行 |
+| Windows 10/11 / x64 | Rust → Dxva2 / SetupAPI / User32 | GitHub Windows runner 原生构建、测试、解压执行通过；DDC 实机验收待执行 |
 
-Windows 后端已实现，但交叉检查不能代替链接 `.exe` 或实机测试。
+Windows 后端已通过云端原生构建和无硬件测试，但不能代替连接 Dell 显示器的实机测试。
 macOS 的 IOAVService 是私有 API，不支持 Intel Mac。USB-only、DisplayLink、
 PBP/PIP、USB KVM 关联和固件升级不在实现范围。
 
 ## 构建
 
-不想安装 Rust 可直接在本仓库 **Releases** 下载 macOS Apple Silicon / Windows x64
+不想安装 Rust 可直接在 [Releases](https://github.com/nonpool/dellctl/releases) 下载 macOS Apple Silicon / Windows x64
 可执行压缩包和 `SHA256SUMS`。解压、校验及未签名提示见
 [下载运行说明](docs/DOWNLOADS.md)。
 

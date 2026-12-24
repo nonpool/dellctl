@@ -61,11 +61,19 @@ release 两屏、无锁竞争，`/usr/bin/time -p` 单次样本：
 
 ## 尚未验证
 
-- Windows 原生链接、运行、硬件 DDC、快捷键及计划任务。交叉检查不能证明这些通过。
-- Windows PowerShell 硬件脚本执行；CI 中已配置语法解析，但云端 CI 本轮未运行。
+- Windows 硬件 DDC、实际快捷键及计划任务。原生编译不能证明这些通过。
+- Windows PowerShell 硬件脚本实际执行；语法解析已在后续 CI 通过。
 - 真实用户按键触发、跨电脑切源后的回切通路、长期休眠/唤醒和热插拔压力测试。
 - Intel Mac、其他 Dell 型号、不同固件、DisplayLink、USB-only 和复杂镜像拓扑。
 
 Windows 后端使用公开 Dxva2 API，并复用已还原的协议语义；没有进行 Windows DDPM
 动态逆向。如果 DDPM 可用而标准 API 不可用，应在目标机器继续分析实际传输。
 Windows 构建及硬件验收步骤见 [WINDOWS.md](WINDOWS.md)。
+
+## 发布流水线补充
+
+后续 [GitHub CI](https://github.com/nonpool/dellctl/actions/runs/51599889294)
+已在 macOS ARM64 / Windows x64 原生 runner 完成构建、Clippy、27 项 Rust 测试、
+4 项发布工具测试、打包及解压执行 `--version`。Windows 使用静态 CRT；
+PowerShell 硬件测试脚本也通过语法解析。此结果补足 Windows 原生链接和无硬件运行验证，
+不改变上述硬件测试边界。
