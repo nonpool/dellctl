@@ -1,0 +1,39 @@
+[package]
+name = "dellctl"
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Direct Dell monitor control for macOS and Windows"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.5", features = ["derive"] }
+dirs = "6"
+fs2 = "0.4"
+global-hotkey = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+plist = "1"
+
+[target.'cfg(windows)'.dependencies]
+roxmltree = "0.20"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Devices_Display", "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader",
+    "Win32_Security_Authentication_Identity",
+] }
+
+[dev-dependencies]
+roxmltree = "0.20"
+
+[profile.release]
+lto = "thin"
+strip = true

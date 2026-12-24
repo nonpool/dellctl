@@ -1,0 +1,11 @@
+.build/
+.swiftpm/
+research/evidence/
+.DS_Store
+bin/
+target/
+dist/
+.env
+.env.*
+*.pem
+*.key
