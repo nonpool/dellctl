@@ -154,6 +154,16 @@ Windows 建议 `ctrl+alt+1`；`cmd` / `win` 均映射 Windows 键，
 规范化配置保留 `cmd`，Windows 的 F12 不允许注册。字母数字和常见功能键跨平台，
 标点在不同键盘布局上的映射需实测。
 
+小键盘数字使用 `numpad0` 到 `numpad9`，与主键盘数字分开。Windows 下请打开 Num Lock。
+以下命令让 Ctrl+Alt+小键盘 0 在 DP1 和 Thunderbolt 之间循环切换。
+安装后立即监听，以后每次登录自动启动，只有按键时才切源。
+
+```powershell
+.\bin\dellctl.exe hotkeys bind --key ctrl+alt+numpad0 --monitor U2725QE --cycle dp1,thunderbolt
+.\bin\dellctl.exe hotkeys check
+.\bin\dellctl.exe hotkeys install
+```
+
 配置仍为 version 1 的 `key/monitor/inputs` 格式，旧配置无需转换。
 保存稳定型号+序列号，每次触发重新枚举，忙碌时忽略按键，不积压切换。
 修改配置后重启监听进程，或再次执行 `hotkeys install`。
@@ -167,7 +177,7 @@ Windows 建议 `ctrl+alt+1`；`cmd` / `win` 均映射 Windows 键，
 
 | 项目 | macOS | Windows |
 | --- | --- | --- |
-| 配置 | `~/.config/dellctl/hotkeys.json` | `%APPDATA%\dellctl\hotkeys.json` |
+| 配置 | `~/.config/dellctl/hotkeys.json` | 优先使用已存在的 `%LOCALAPPDATA%\dellctl\hotkeys.json`，否则使用 `%APPDATA%\dellctl\hotkeys.json` |
 | 自启动 | `~/Library/LaunchAgents/local.dellctl.hotkeys.plist` | 当前用户计划任务 `dellctl-hotkeys-<用户摘要>` |
 | 日志 | `~/Library/Logs/dellctl/hotkeys.log` | `%LOCALAPPDATA%\dellctl\logs\hotkeys.log` |
 

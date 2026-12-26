@@ -18,6 +18,13 @@ pub fn config_path() -> Result<PathBuf> {
         });
     }
     #[cfg(windows)]
+    {
+        let local = cache_dir()?.join("hotkeys.json");
+        if local.try_exists()? {
+            return Ok(local);
+        }
+    }
+    #[cfg(windows)]
     let base = dirs::config_dir().context("Cannot find APPDATA")?;
     #[cfg(not(windows))]
     let base = dirs::home_dir()

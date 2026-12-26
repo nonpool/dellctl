@@ -133,7 +133,7 @@ pub fn task_xml(user: &str, exe: &str, config: &str, log: &str) -> String {
         windows_quote(log)
     );
     format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
+        r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
 <RegistrationInfo><Description>dellctl managed hotkeys v1</Description></RegistrationInfo>
 <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId></LogonTrigger></Triggers>
@@ -236,7 +236,12 @@ pub fn install() -> Result<()> {
     );
     let temporary = tempfile::tempdir()?;
     let path = temporary.path().join("task.xml");
-    storage::atomic_write(&path, xml.as_bytes())?;
+    // schtasks imports XML as a Windows wide string. Include the UTF-16LE BOM.
+    let bytes: Vec<u8> = std::iter::once(0xfeff)
+        .chain(xml.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    storage::atomic_write(&path, &bytes)?;
     if exists {
         run(scheduler()?.args(["/End", "/TN", &name]))?;
     }

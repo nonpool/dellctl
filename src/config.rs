@@ -69,6 +69,11 @@ impl Chord {
             format!("Key{}", key.to_ascii_uppercase())
         } else if key.len() == 1 && key.as_bytes()[0].is_ascii_digit() {
             format!("Digit{key}")
+        } else if let Some(digit) = key
+            .strip_prefix("numpad")
+            .filter(|s| s.len() == 1 && s.as_bytes()[0].is_ascii_digit())
+        {
+            format!("Numpad{digit}")
         } else if key
             .strip_prefix('f')
             .and_then(|n| n.parse::<u8>().ok())
@@ -194,13 +199,6 @@ fn log(file: &Option<Arc<Mutex<File>>>, text: &str) {
     }
 }
 pub fn run(check: bool, log_path: Option<&Path>) -> Result<()> {
-    let config = Config::load()?;
-    ensure!(
-        !config.bindings.is_empty(),
-        "No bindings; use hotkeys bind first"
-    );
-    let _runner = storage::BusLock::try_at(&storage::cache_dir()?.join("hotkeys.lock"))
-        .context("Cannot lock hotkey runner; stop another dellctl hotkeys run before run/check")?;
     let logfile = if let Some(path) = log_path {
         fs::create_dir_all(path.parent().context("Log path has no parent")?)?;
         Some(Arc::new(Mutex::new(
@@ -209,6 +207,35 @@ pub fn run(check: bool, log_path: Option<&Path>) -> Result<()> {
     } else {
         None
     };
+    let result = listen(check, logfile.clone());
+    if let Err(e) = &result {
+        if logfile.is_some() {
+            log(&logfile, &format!("Hotkey listener failed: {e:#}"));
+        }
+    }
+    result
+}
+fn listen(check: bool, logfile: Option<Arc<Mutex<File>>>) -> Result<()> {
+    let path = storage::config_path()?;
+    let config = Config::from_path(&path)?;
+    ensure!(
+        !config.bindings.is_empty(),
+        "No bindings in {}; use hotkeys bind first",
+        path.display()
+    );
+    let _runner = storage::BusLock::try_at(&storage::cache_dir()?.join("hotkeys.lock"))
+        .context("Cannot lock hotkey runner; stop another dellctl hotkeys run before run/check")?;
+    // A scheduled listener owns its console. Keep interactive shells attached.
+    #[cfg(windows)]
+    if logfile.is_some() {
+        use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+        let mut pid = 0;
+        unsafe {
+            if GetConsoleProcessList(&mut pid, 1) == 1 && pid == std::process::id() {
+                FreeConsole();
+            }
+        }
+    }
     platform::prepare_event_loop();
     let manager = GlobalHotKeyManager::new().context("Cannot initialize global hotkeys")?;
     let keys: Vec<_> = config

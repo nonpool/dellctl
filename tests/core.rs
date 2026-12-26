@@ -325,6 +325,18 @@ fn ambiguous_windows_mapping_rejected() {
     }
 }
 #[test]
+fn numpad_hotkeys_are_distinct_from_the_number_row() {
+    for digit in 0..=9 {
+        let pad = Chord::parse(&format!("Alt+CTRL+NumPad{digit}")).unwrap();
+        assert_eq!(pad.normalized, format!("ctrl+alt+numpad{digit}"));
+        let row = Chord::parse(&format!("ctrl+alt+{digit}")).unwrap();
+        assert_ne!(pad.hotkey.id(), row.hotkey.id());
+    }
+    for key in ["numpad", "numpad00", "numpad10", "numpada"] {
+        assert!(Chord::parse(&format!("ctrl+alt+{key}")).is_err());
+    }
+}
+#[test]
 fn hotkey_normalization_and_invalid_chords() {
     assert_eq!(
         Chord::parse("WIN+Alt+CTRL+1").unwrap().normalized,
