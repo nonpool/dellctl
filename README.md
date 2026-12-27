@@ -2,7 +2,7 @@
 
 Rust 实现的 Dell 显示器 CLI，支持 **Apple Silicon macOS** 和 **Windows**。
 从 DDPM 还原协议后独立实现，不调用 DDPM 命令行、不加载 Dell SDK，
-不需要 DDPM 运行，也不修改 DDPM。当前版本 `0.3.0`。
+不需要 DDPM 运行，也不修改 DDPM。当前版本 `0.3.1`。
 
 | 平台 | 后端 | 验证范围 |
 | --- | --- | --- |
@@ -12,6 +12,10 @@ Rust 实现的 Dell 显示器 CLI，支持 **Apple Silicon macOS** 和 **Windows
 Windows 后端已通过云端原生构建和无硬件测试，但不能代替连接 Dell 显示器的实机测试。
 macOS 的 IOAVService 是私有 API，不支持 Intel Mac。USB-only、DisplayLink、
 PBP/PIP、USB KVM 关联和固件升级不在实现范围。
+
+macOS 已验证 USB-C → U2725QE → 下游 U2723QE 的连接方式。写入前按 DDPM
+的序列清理 DDC 通信状态，修复下游屏幕能读取但设置亮度不生效的问题。
+仍要求每台显示器有独立可访问的 IOAVService，不代表支持所有 MST/菊花链拓扑。
 
 ## 构建
 

@@ -1,3 +1,18 @@
+## Changes in 0.3.1
+
+- Fix macOS DDC writes to downstream displays by applying DDPM's pre-write
+  clearing sequence. Verified brightness set/increase/decrease on
+  Mac USB-C -> U2725QE -> U2723QE, with original settings restored.
+- Keep live status reads, capability caching and write readback verification.
+  The fix adds approximately 180ms of waiting per macOS write, not per read.
+- Include changes since 0.3.0: numpad hotkeys, Windows hotkey startup-at-login
+  fixes, Windows DDC read retries and unsupported NVIDIA MST detection.
+- Add regression coverage for clearing packets, write ordering and errors.
+
+The macOS fix requires an independently accessible IOAVService for each display;
+it does not imply support for all daisy-chain/MST topologies. Windows monitor
+hardware testing remains separate from CI build and smoke-test validation.
+
 ## Downloads
 
 - Apple Silicon, macOS 13+: `dellctl-<version>-aarch64-apple-darwin.tar.gz`

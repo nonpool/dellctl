@@ -181,6 +181,23 @@ fn io_result(code: i32) -> Result<()> {
 fn delay(ms: u64) {
     thread::sleep(Duration::from_millis(ms));
 }
+fn write_sequence(
+    code: u8,
+    value: u16,
+    mut send: impl FnMut(&[u8]) -> Result<()>,
+    mut wait: impl FnMut(u64),
+) -> Result<()> {
+    // DDPM clears the DDC transaction state with three Get VCP 0x00 requests.
+    // Without this preamble a downstream display may silently ignore Set VCP.
+    for _ in 0..3 {
+        wait(60);
+        send(&[1, 0])?;
+    }
+    wait(60);
+    send(&[3, code, (value >> 8) as u8, value as u8])?;
+    wait(100);
+    Ok(())
+}
 impl Ioav {
     fn send(&mut self, payload: &[u8]) -> Result<()> {
         let mut bytes = protocol::request(payload);
@@ -231,10 +248,7 @@ impl Transport for Ioav {
         self.query(&[1, code], 12, |bytes| protocol::vcp_reply(bytes, code))
     }
     fn write(&mut self, code: u8, value: u16) -> Result<()> {
-        delay(60);
-        self.send(&[3, code, (value >> 8) as u8, value as u8])?;
-        delay(100);
-        Ok(())
+        write_sequence(code, value, |payload| self.send(payload), delay)
     }
     fn capabilities(&mut self) -> Result<String> {
         let mut bytes = vec![];
@@ -281,4 +295,69 @@ pub fn run_event_loop() -> Result<()> {
         let _: () = objc2::msg_send![app, run];
     }
     bail!("AppKit event loop ended")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[derive(Debug, PartialEq)]
+    enum Event {
+        Wait(u64),
+        Send(Vec<u8>),
+    }
+
+    #[test]
+    fn writes_clear_transaction_state_before_setting_vcp() {
+        for code in [0x10, 0x12, 0x60, 0x66] {
+            let events = RefCell::new(Vec::new());
+            write_sequence(
+                code,
+                0x1234,
+                |payload| {
+                    events.borrow_mut().push(Event::Send(payload.to_vec()));
+                    Ok(())
+                },
+                |ms| events.borrow_mut().push(Event::Wait(ms)),
+            )
+            .unwrap();
+            assert_eq!(
+                events.into_inner(),
+                [
+                    Event::Wait(60),
+                    Event::Send(vec![1, 0]),
+                    Event::Wait(60),
+                    Event::Send(vec![1, 0]),
+                    Event::Wait(60),
+                    Event::Send(vec![1, 0]),
+                    Event::Wait(60),
+                    Event::Send(vec![3, code, 0x12, 0x34]),
+                    Event::Wait(100),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn failed_send_stops_the_write_sequence_immediately() {
+        for fail_at in 1..=4 {
+            let mut packets = Vec::new();
+            let mut waits = Vec::new();
+            let result = write_sequence(
+                0x10,
+                99,
+                |payload| {
+                    packets.push(payload.to_vec());
+                    ensure!(packets.len() != fail_at, "injected I2C error");
+                    Ok(())
+                },
+                |ms| waits.push(ms),
+            );
+            assert_eq!(result.unwrap_err().to_string(), "injected I2C error");
+            assert_eq!(packets.len(), fail_at);
+            assert_eq!(waits, vec![60; fail_at]);
+            assert!(packets[..fail_at.min(3)].iter().all(|p| p == &[1, 0]));
+        }
+    }
 }

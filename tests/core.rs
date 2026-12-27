@@ -31,6 +31,7 @@ fn packet(payload: &[u8]) -> Vec<u8> {
 }
 #[test]
 fn ddcci_packet_checks() {
+    assert_eq!(protocol::request(&[1, 0]), [0x82, 1, 0, 0xbc]);
     assert_eq!(protocol::request(&[1, 0x10]), [0x82, 1, 0x10, 0xac]);
     let p = packet(&[2, 0, 0x10, 0, 0, 100, 0, 53]);
     assert_eq!(protocol::vcp_reply(&p, 0x10).unwrap(), value(53, 100));

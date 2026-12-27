@@ -70,6 +70,27 @@ Windows 后端使用公开 Dxva2 API，并复用已还原的协议语义；没�
 动态逆向。如果 DDPM 可用而标准 API 不可用，应在目标机器继续分析实际传输。
 Windows 构建及硬件验收步骤见 [WINDOWS.md](WINDOWS.md)。
 
+## macOS 菊花链修复验证
+
+后续连接改为 Mac USB-C → U2725QE → U2723QE，两台各有独立 IOAVService。
+原实现能读取下游 U2723QE，但亮度写入后仍读到旧值。补齐 DDPM 的三次
+Get VCP `0x00` 写前清理后，release CLI 在此拓扑实测通过：
+
+- U2723QE 绝对亮度：100→99→100，每次命令回读确认，并用独立 status 再确认。
+- U2723QE 相对亮度：`dec brightness 1` 到 99，`inc brightness 1` 回到 100；
+  每步独立 status 再确认，退出时恢复并确认测试前的 100。
+- 两屏最终快照与初始快照一致：U2723QE 对比度 100、自动亮度 unsupported、
+  输入 USB-C；U2725QE 对比度 80、自动亮度 on/raw 0x42、输入 Thunderbolt。
+  未向上游屏幕发送设置命令，也未切换任何输入源。
+- 缓存命中的 `list --json --timings` 为 1.437 秒；只读和缓存路径没有修改。
+- `make test`：31 项 Rust 测试及 shell smoke 通过；`cargo fmt --check`、
+  `cargo clippy --locked --all-targets -- -D warnings` 通过。
+  新测试检查清理包校验和、清理/设置/等待顺序及任一步发送失败立即停止。
+
+DDPM 在测试时仍运行。以上只验证当前两屏拓扑，不扩大到所有 MST/菊花链、
+休眠唤醒或并发控制场景。静态地址与数据包证据见
+[逆向记录](REVERSE_ENGINEERING.md#rust-macos-下游显示器写入修复)。
+
 ## 发布流水线补充
 
 后续 [GitHub CI](https://github.com/nonpool/dellctl/actions/runs/51599889294)
